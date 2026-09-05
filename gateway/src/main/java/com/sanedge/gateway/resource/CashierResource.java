@@ -222,4 +222,3 @@ public class CashierResource {
                 return cashierService.getYearSalesById(cashierId, year);
         }
 }
-}

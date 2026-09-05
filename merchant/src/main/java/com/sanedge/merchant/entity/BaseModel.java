@@ -2,7 +2,7 @@ package com.sanedge.merchant.entity;
 
 import java.sql.Timestamp;
 
-import io.quarkus.hibernate.reactive.panache.PanacheEntity;
+import io.quarkus.hibernate.reactive.panache.PanacheEntityBase;
 import jakarta.persistence.Column;
 import jakarta.persistence.MappedSuperclass;
 import jakarta.persistence.PrePersist;
@@ -13,7 +13,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @MappedSuperclass
-public class BaseModel extends PanacheEntity {
+public class BaseModel extends PanacheEntityBase {
     @Column(name = "created_at")
     private Timestamp createdAt;
 

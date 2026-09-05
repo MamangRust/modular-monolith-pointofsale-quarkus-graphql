@@ -1,8 +1,10 @@
 package com.sanedge.merchant.entity;
 
-import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -15,16 +17,12 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @Entity
 @Table(name = "merchant_documents")
-@AttributeOverride(name = "id", column = @Column(name = "document_id"))
 public class MerchantDocument extends BaseModel {
 
-    public Long getDocumentId() {
-        return this.id;
-    }
-
-    public void setDocumentId(Long documentId) {
-        this.id = documentId;
-    }
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "document_id")
+    public Long documentId;
 
     @Column(name = "merchant_id", nullable = false)
     public Integer merchantId;

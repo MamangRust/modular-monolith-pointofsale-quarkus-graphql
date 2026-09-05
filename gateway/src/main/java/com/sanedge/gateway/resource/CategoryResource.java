@@ -212,4 +212,3 @@ public class CategoryResource {
                 return categoryService.getYearlyPricesById(categoryId, year);
         }
 }
-}

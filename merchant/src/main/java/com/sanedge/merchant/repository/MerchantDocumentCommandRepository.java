@@ -12,7 +12,7 @@ public class MerchantDocumentCommandRepository implements PanacheRepository<Merc
 
     @WithTransaction
     public Uni<MerchantDocument> trashed(Long documentId) {
-        return find("id = ?1 AND deletedAt IS NULL", documentId).firstResult()
+        return find("documentId = ?1 AND deletedAt IS NULL", documentId).firstResult()
                 .chain(doc -> {
                     if (doc != null) {
                         doc.setDeletedAt(java.sql.Timestamp.valueOf(java.time.LocalDateTime.now()));
@@ -24,7 +24,7 @@ public class MerchantDocumentCommandRepository implements PanacheRepository<Merc
 
     @WithTransaction
     public Uni<MerchantDocument> restore(Long documentId) {
-        return find("id = ?1 AND deletedAt IS NOT NULL", documentId).firstResult()
+        return find("documentId = ?1 AND deletedAt IS NOT NULL", documentId).firstResult()
                 .chain(doc -> {
                     if (doc != null) {
                         doc.setDeletedAt(null);
@@ -36,7 +36,7 @@ public class MerchantDocumentCommandRepository implements PanacheRepository<Merc
 
     @WithTransaction
     public Uni<Boolean> deletePermanent(Long documentId) {
-        return find("id = ?1", documentId).firstResult()
+        return find("documentId = ?1", documentId).firstResult()
                 .chain(doc -> {
                     if (doc != null) {
                         return delete(doc).map(v -> true);

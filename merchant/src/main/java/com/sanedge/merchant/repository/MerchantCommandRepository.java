@@ -12,7 +12,7 @@ public class MerchantCommandRepository implements PanacheRepository<Merchant> {
 
     @WithTransaction
     public Uni<Merchant> trashed(Long merchantId) {
-        return find("id = ?1 AND deletedAt IS NULL", merchantId).firstResult()
+        return find("merchantId = ?1 AND deletedAt IS NULL", merchantId).firstResult()
                 .chain(merchant -> {
                     if (merchant != null) {
                         merchant.setDeletedAt(java.sql.Timestamp.valueOf(java.time.LocalDateTime.now()));
@@ -24,7 +24,7 @@ public class MerchantCommandRepository implements PanacheRepository<Merchant> {
 
     @WithTransaction
     public Uni<Merchant> restore(Long merchantId) {
-        return find("id = ?1 AND deletedAt IS NOT NULL", merchantId).firstResult()
+        return find("merchantId = ?1 AND deletedAt IS NOT NULL", merchantId).firstResult()
                 .chain(merchant -> {
                     if (merchant != null) {
                         merchant.setDeletedAt(null);
@@ -36,7 +36,7 @@ public class MerchantCommandRepository implements PanacheRepository<Merchant> {
 
     @WithTransaction
     public Uni<Boolean> deletePermanent(Long merchantId) {
-        return find("id = ?1", merchantId).firstResult()
+        return find("merchantId = ?1", merchantId).firstResult()
                 .chain(merchant -> {
                     if (merchant != null) {
                         return delete(merchant).map(v -> true);
@@ -59,7 +59,7 @@ public class MerchantCommandRepository implements PanacheRepository<Merchant> {
 
     @WithTransaction
     public Uni<Boolean> updateStatus(Long merchantId, String status) {
-        return find("id = ?1 AND deletedAt IS NULL", merchantId).firstResult()
+        return find("merchantId = ?1 AND deletedAt IS NULL", merchantId).firstResult()
                 .chain(merchant -> {
                     if (merchant != null) {
                         try {

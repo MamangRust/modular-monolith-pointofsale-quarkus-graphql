@@ -1,6 +1,6 @@
 package com.sanedge.order_item.domain.response;
 
-import com.sanedge.order.entity.OrderItem;
+import com.sanedge.order_item.entity.OrderItem;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
