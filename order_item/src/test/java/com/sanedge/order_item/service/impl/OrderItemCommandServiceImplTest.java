@@ -3,6 +3,7 @@ package com.sanedge.order_item.service.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
@@ -21,6 +22,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.sanedge.common.adapter.model.Order;
+import com.sanedge.common.adapter.model.Product;
+import com.sanedge.common.adapter.model.UpdateProductCmd;
+import com.sanedge.common.adapter.order.OrderCommandPort;
+import com.sanedge.common.adapter.order.OrderQueryPort;
+import com.sanedge.common.adapter.product.ProductCommandPort;
+import com.sanedge.common.adapter.product.ProductQueryPort;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.domain.response.ApiResponse;
 import com.sanedge.common.exception.ResourceNotFoundException;
@@ -35,12 +43,6 @@ import com.sanedge.order_item.repository.OrderItemRepository;
 import io.opentelemetry.api.common.Attributes;
 import io.smallrye.mutiny.Uni;
 import jakarta.validation.Validator;
-import pb.order.MutinyOrderCommandServiceGrpc.MutinyOrderCommandServiceStub;
-import pb.order.MutinyOrderQueryServiceGrpc.MutinyOrderQueryServiceStub;
-import pb.order.Order;
-import pb.product.MutinyProductCommandServiceGrpc.MutinyProductCommandServiceStub;
-import pb.product.MutinyProductServiceGrpc.MutinyProductServiceStub;
-import pb.product.Product;
 
 @ExtendWith(MockitoExtension.class)
 class OrderItemCommandServiceImplTest {
@@ -50,21 +52,21 @@ class OrderItemCommandServiceImplTest {
     @Mock private RedisService redisService;
     @Mock private TracingMetrics tracingMetrics;
 
-    @Mock private MutinyOrderQueryServiceStub orderQueryService;
-    @Mock private MutinyOrderCommandServiceStub orderCommandService;
-    @Mock private MutinyProductServiceStub productQueryService;
-    @Mock private MutinyProductCommandServiceStub productCommandService;
+    @Mock private OrderQueryPort orderQueryPort;
+    @Mock private OrderCommandPort orderCommandPort;
+    @Mock private ProductQueryPort productQueryPort;
+    @Mock private ProductCommandPort productCommandPort;
 
     private OrderItemCommandServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new OrderItemCommandServiceImpl(orderItemRepository, validator, redisService, tracingMetrics);
-        // inject gRPC stubs
-        service.orderQueryService = orderQueryService;
-        service.orderCommandService = orderCommandService;
-        service.productQueryService = productQueryService;
-        service.productCommandService = productCommandService;
+        // inject gRPC ports
+        service.orderQueryPort = orderQueryPort;
+        service.orderCommandPort = orderCommandPort;
+        service.productQueryPort = productQueryPort;
+        service.productCommandPort = productCommandPort;
 
         // Lenient stub for traceAndMeasure
         lenient().doAnswer(invocation -> {
@@ -76,24 +78,20 @@ class OrderItemCommandServiceImplTest {
         lenient().when(orderItemRepository.deleteAllDeleted()).thenReturn(Uni.createFrom().item(true));
         lenient().when(orderItemRepository.restoreAllDeleted()).thenReturn(Uni.createFrom().item(true));
 
-        // common gRPC stubs
-        lenient().when(orderQueryService.findById(any()))
-                .thenReturn(Uni.createFrom().item(Order.ApiResponseOrder.newBuilder()
-                        .setStatus("success")
-                        .setData(Order.OrderResponse.newBuilder().setId(100).setTotalPrice(10000).build())
-                        .build()));
-        lenient().when(orderCommandService.updateOrderTotalPrice(any()))
-                .thenReturn(Uni.createFrom().item(Order.ApiResponseOrder.newBuilder()
-                        .setStatus("success")
-                        .build()));
-        lenient().when(productQueryService.findById(any()))
-                .thenReturn(Uni.createFrom().item(pb.product.Product.ApiResponseProduct.newBuilder()
-                        .setStatus("success")
-                        .setData(Product.ProductResponse.newBuilder().setId(10).setCountInStock(100).setPrice(5000).build())
-                        .build()));
-        lenient().when(productCommandService.update(any()))
-                .thenReturn(Uni.createFrom().item(pb.product.Product.ApiResponseProduct.newBuilder()
-                        .setStatus("success").build()));
+        // common port stubs
+        lenient().when(orderQueryPort.findById(anyInt()))
+                .thenReturn(Uni.createFrom().item(new Order(100, 1, 1, 10000, null, null)));
+        lenient().when(orderCommandPort.updateOrderTotalPrice(anyInt(), anyInt()))
+                .thenReturn(Uni.createFrom().voidItem());
+        lenient().when(productQueryPort.findById(anyInt()))
+                .thenReturn(Uni.createFrom().item(mockProduct(100)));
+        lenient().when(productCommandPort.update(any(UpdateProductCmd.class)))
+                .thenReturn(Uni.createFrom().item(mockProduct(99)));
+    }
+
+    private static Product mockProduct(int countInStock) {
+        return new Product(10, 1, 1, "Product", "desc", 5000, countInStock, "brand", 1, 0f,
+                "slug", "image", "barcode", null, null);
     }
 
     private OrderItem createMockOrderItem(Long id) {
@@ -132,9 +130,9 @@ class OrderItemCommandServiceImplTest {
             assertThat(resp.data().getId()).isEqualTo(1L);
         }
 
-        @Test void orderNotFound_throwsException() {
-            when(orderQueryService.findById(any()))
-                    .thenReturn(Uni.createFrom().item(Order.ApiResponseOrder.newBuilder().setStatus("error").build()));
+        @Test void orderNotFound_returnsError() {
+            when(orderQueryPort.findById(anyInt()))
+                    .thenReturn(Uni.createFrom().failure(new ResourceNotFoundException("Order not found: 100")));
 
             CreateOrderItemRequest req = new CreateOrderItemRequest();
             req.setOrderId(100);

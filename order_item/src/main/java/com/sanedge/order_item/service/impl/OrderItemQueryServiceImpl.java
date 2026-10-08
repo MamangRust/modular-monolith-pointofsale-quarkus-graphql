@@ -12,7 +12,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.domain.response.ApiResponse;
-import com.sanedge.common.domain.response.PagedResult;
+import com.sanedge.common.domain.response.ApiResponsePagination;
+import com.sanedge.common.domain.response.PaginationMeta;
 import com.sanedge.common.observability.TracingMetrics;
 import com.sanedge.order_item.domain.requests.FindAllOrderItems;
 import com.sanedge.order_item.domain.response.OrderItemResponse;
@@ -68,7 +69,7 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
 
     @Override
     @WithTransaction
-    public Uni<ApiResponse<PagedResult<OrderItemResponse>>> findAll(FindAllOrderItems request) {
+    public Uni<ApiResponsePagination<List<OrderItemResponse>>> findAll(FindAllOrderItems request) {
         String search = request.getSearch();
         int page = request.getPage();
         int pageSize = request.getPageSize();
@@ -85,9 +86,9 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                         .chain(cachedJson -> {
                             if (cachedJson != null) {
                                 logger.info("Cache HIT for key: {}", cacheKey);
-                                ApiResponse<PagedResult<OrderItemResponse>> cached = fromJson(
+                                ApiResponsePagination<List<OrderItemResponse>> cached = fromJson(
                                         cachedJson,
-                                        new TypeReference<ApiResponse<PagedResult<OrderItemResponse>>>() {
+                                        new TypeReference<ApiResponsePagination<List<OrderItemResponse>>>() {
                                         });
                                 return Uni.createFrom().item(cached);
                             }
@@ -98,9 +99,9 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                                         List<OrderItemResponse> responses = pagedResult.getData().stream()
                                                 .map(OrderItemResponse::from)
                                                 .collect(Collectors.toList());
-                                        PagedResult<OrderItemResponse> result = new PagedResult<>(responses,
-                                                pagedResult.getTotalRecords());
-                                        return ApiResponse.success("Order items retrieved successfully", result);
+                                        PaginationMeta meta = buildMeta(request, pagedResult.getTotalRecords());
+                                        return new ApiResponsePagination<>("success",
+                                                "Order items retrieved successfully", responses, meta);
                                     })
                                     .chain(res -> redisService
                                             .setWithExpirationReactive(cacheKey, toJson(res), CACHE_TTL_SECONDS)
@@ -108,13 +109,14 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                         })
                         .onFailure().recoverWithItem(e -> {
                             logger.error("Failed to query all order items: {}", e.getMessage(), e);
-                            return new ApiResponse<>("error", "Failed to fetch order items: " + e.getMessage(), null);
+                            return new ApiResponsePagination<>("error",
+                                    "Failed to fetch order items: " + e.getMessage(), null, null);
                         }));
     }
 
     @Override
     @WithTransaction
-    public Uni<ApiResponse<PagedResult<OrderItemResponseDeleteAt>>> findByActive(FindAllOrderItems request) {
+    public Uni<ApiResponsePagination<List<OrderItemResponseDeleteAt>>> findByActive(FindAllOrderItems request) {
         String search = request.getSearch();
         int page = request.getPage();
         int pageSize = request.getPageSize();
@@ -131,9 +133,9 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                         .chain(cachedJson -> {
                             if (cachedJson != null) {
                                 logger.info("Cache HIT for key: {}", cacheKey);
-                                ApiResponse<PagedResult<OrderItemResponseDeleteAt>> cached = fromJson(
+                                ApiResponsePagination<List<OrderItemResponseDeleteAt>> cached = fromJson(
                                         cachedJson,
-                                        new TypeReference<ApiResponse<PagedResult<OrderItemResponseDeleteAt>>>() {
+                                        new TypeReference<ApiResponsePagination<List<OrderItemResponseDeleteAt>>>() {
                                         });
                                 return Uni.createFrom().item(cached);
                             }
@@ -144,10 +146,9 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                                         List<OrderItemResponseDeleteAt> responses = pagedResult.getData().stream()
                                                 .map(OrderItemResponseDeleteAt::from)
                                                 .collect(Collectors.toList());
-                                        PagedResult<OrderItemResponseDeleteAt> cleanResult = new PagedResult<>(
-                                                responses, pagedResult.getTotalRecords());
-                                        return ApiResponse.success("Active order items retrieved successfully",
-                                                cleanResult);
+                                        PaginationMeta meta = buildMeta(request, pagedResult.getTotalRecords());
+                                        return new ApiResponsePagination<>("success",
+                                                "Active order items retrieved successfully", responses, meta);
                                     })
                                     .chain(res -> redisService
                                             .setWithExpirationReactive(cacheKey, toJson(res), CACHE_TTL_SECONDS)
@@ -155,14 +156,14 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                         })
                         .onFailure().recoverWithItem(e -> {
                             logger.error("Failed to query active order items: {}", e.getMessage(), e);
-                            return new ApiResponse<>("error", "Failed to fetch active order items: " + e.getMessage(),
-                                    null);
+                            return new ApiResponsePagination<>("error",
+                                    "Failed to fetch active order items: " + e.getMessage(), null, null);
                         }));
     }
 
     @Override
     @WithTransaction
-    public Uni<ApiResponse<PagedResult<OrderItemResponseDeleteAt>>> findByTrashed(FindAllOrderItems request) {
+    public Uni<ApiResponsePagination<List<OrderItemResponseDeleteAt>>> findByTrashed(FindAllOrderItems request) {
         String search = request.getSearch();
         int page = request.getPage();
         int pageSize = request.getPageSize();
@@ -179,9 +180,9 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                         .chain(cachedJson -> {
                             if (cachedJson != null) {
                                 logger.info("Cache HIT for key: {}", cacheKey);
-                                ApiResponse<PagedResult<OrderItemResponseDeleteAt>> cached = fromJson(
+                                ApiResponsePagination<List<OrderItemResponseDeleteAt>> cached = fromJson(
                                         cachedJson,
-                                        new TypeReference<ApiResponse<PagedResult<OrderItemResponseDeleteAt>>>() {
+                                        new TypeReference<ApiResponsePagination<List<OrderItemResponseDeleteAt>>>() {
                                         });
                                 return Uni.createFrom().item(cached);
                             }
@@ -192,10 +193,9 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                                         List<OrderItemResponseDeleteAt> responses = pagedResult.getData().stream()
                                                 .map(OrderItemResponseDeleteAt::from)
                                                 .collect(Collectors.toList());
-                                        PagedResult<OrderItemResponseDeleteAt> cleanResult = new PagedResult<>(
-                                                responses, pagedResult.getTotalRecords());
-                                        return ApiResponse.success("Trashed order items retrieved successfully",
-                                                cleanResult);
+                                        PaginationMeta meta = buildMeta(request, pagedResult.getTotalRecords());
+                                        return new ApiResponsePagination<>("success",
+                                                "Trashed order items retrieved successfully", responses, meta);
                                     })
                                     .chain(res -> redisService
                                             .setWithExpirationReactive(cacheKey, toJson(res), CACHE_TTL_SECONDS)
@@ -203,8 +203,8 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                         })
                         .onFailure().recoverWithItem(e -> {
                             logger.error("Failed to query trashed order items: {}", e.getMessage(), e);
-                            return new ApiResponse<>("error", "Failed to fetch trashed order items: " + e.getMessage(),
-                                    null);
+                            return new ApiResponsePagination<>("error",
+                                    "Failed to fetch trashed order items: " + e.getMessage(), null, null);
                         }));
     }
 
@@ -246,6 +246,13 @@ public class OrderItemQueryServiceImpl implements OrderItemQueryService {
                             logger.error("Failed to query order items by order ID={}: {}", orderId, e.getMessage(), e);
                             return new ApiResponse<>("error", "Failed to fetch order items: " + e.getMessage(), null);
                         }));
+    }
+
+    private PaginationMeta buildMeta(FindAllOrderItems request, int totalRecords) {
+        int page = request.getPage();
+        int pageSize = request.getPageSize() > 0 ? request.getPageSize() : 1;
+        int totalPages = (int) Math.ceil((double) totalRecords / pageSize);
+        return new PaginationMeta(page, pageSize, totalPages, totalRecords);
     }
 
     private <T> Uni<T> runTraced(String operationName, String method, Attributes attributes,

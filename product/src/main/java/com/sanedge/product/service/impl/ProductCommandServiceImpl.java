@@ -7,6 +7,8 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.sanedge.common.adapter.category.CategoryQueryPort;
+import com.sanedge.common.adapter.merchant.MerchantQueryPort;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.domain.response.ApiResponse;
 import com.sanedge.common.exception.ResourceNotFoundException;
@@ -21,7 +23,6 @@ import com.sanedge.product.repository.ProductQueryRepository;
 import com.sanedge.product.service.ProductCommandService;
 
 import io.opentelemetry.api.common.Attributes;
-import io.quarkus.grpc.GrpcClient;
 import io.quarkus.hibernate.reactive.panache.common.WithTransaction;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -41,8 +42,10 @@ public class ProductCommandServiceImpl implements ProductCommandService {
     private final TracingMetrics tracingMetrics;
 
     @Inject
-    @GrpcClient("merchant")
-    pb.merchant.MutinyMerchantQueryServiceGrpc.MutinyMerchantQueryServiceStub merchantQueryService;
+    MerchantQueryPort merchantQueryPort;
+
+    @Inject
+    CategoryQueryPort categoryQueryPort;
 
     @Inject
     public ProductCommandServiceImpl(ProductCommandRepository productCommandRepository,
@@ -86,29 +89,34 @@ public class ProductCommandServiceImpl implements ProductCommandService {
                                 .item(new ApiResponse<>("error", e.getMessage(), (ProductResponse) null));
                     }
 
-                    Product product = new Product();
-                    product.setMerchantId(req.getMerchantId().longValue());
-                    product.setCategoryId(req.getCategoryId().longValue());
-                    product.setName(req.getName());
-                    product.setDescription(req.getDescription());
-                    product.setPrice(req.getPrice());
-                    product.setCountInStock(req.getCountInStock());
-                    product.setBrand(req.getBrand());
-                    product.setWeight(req.getWeight());
-                    product.setSlugProduct(req.getSlugProduct());
-                    product.setImageProduct(req.getImageProduct());
-                    product.setCreatedAt(Timestamp.valueOf(LocalDateTime.now()));
-                    product.setUpdatedAt(Timestamp.valueOf(LocalDateTime.now()));
-
-                    return productCommandRepository.persist(product)
+                    return categoryQueryPort.findByCategoryId(req.getCategoryId().intValue())
+                            .map(category -> {
+                                Product product = new Product();
+                                product.setMerchantId(req.getMerchantId().longValue());
+                                product.setCategoryId(req.getCategoryId().longValue());
+                                product.setName(req.getName());
+                                product.setDescription(req.getDescription());
+                                product.setPrice(req.getPrice());
+                                product.setCountInStock(req.getCountInStock());
+                                product.setBrand(req.getBrand());
+                                product.setWeight(req.getWeight());
+                                product.setSlugProduct(req.getSlugProduct());
+                                product.setImageProduct(req.getImageProduct());
+                                product.setCreatedAt(Timestamp.valueOf(LocalDateTime.now()));
+                                product.setUpdatedAt(Timestamp.valueOf(LocalDateTime.now()));
+                                return product;
+                            })
+                            .chain(product -> productCommandRepository.persist(product))
                             .map(saved -> {
                                 logger.info("Product created successfully with name={}", saved.getName());
                                 return ApiResponse.success("Product created successfully", ProductResponse.from(saved));
                             })
                             .onFailure().recoverWithItem(e -> {
                                 logger.error("Failed to create product: {}", req.getName(), e);
-                                return new ApiResponse<>("error", "Failed to create product: " + e.getMessage(),
-                                        (ProductResponse) null);
+                                String errorMsg = e instanceof ResourceNotFoundException
+                                        ? "Resource not found: " + e.getMessage()
+                                        : "Failed to create product: " + e.getMessage();
+                                return new ApiResponse<>("error", errorMsg, (ProductResponse) null);
                             });
                 });
     }
@@ -130,18 +138,10 @@ public class ProductCommandServiceImpl implements ProductCommandService {
                                 .item(new ApiResponse<>("error", e.getMessage(), (ProductResponse) null));
                     }
 
-                    return merchantQueryService
-                            .findByIdMerchant(pb.merchant.Merchant.FindByIdMerchantRequest.newBuilder()
-                                    .setMerchantId(req.getMerchantId())
-                                    .build())
-                            .onItem().transformToUni(apiResp -> {
-                                if (apiResp == null || !apiResp.hasData()
-                                        || !"success".equalsIgnoreCase(apiResp.getStatus())) {
-                                    return Uni.createFrom().failure(new ResourceNotFoundException(
-                                            "Merchant not found with id " + req.getMerchantId()));
-                                }
-                                return productQueryRepository.findProductById(req.getProductId().longValue());
-                            })
+                    return merchantQueryPort
+                            .findByMerchantId(req.getMerchantId())
+                            .chain(merchant -> categoryQueryPort.findByCategoryId(req.getCategoryId().intValue()))
+                            .chain(category -> productQueryRepository.findProductById(req.getProductId().longValue()))
                             .onItem().ifNull()
                             .failWith(() -> new ResourceNotFoundException(
                                     "Product not found with id " + req.getProductId()))

@@ -7,6 +7,11 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.sanedge.common.adapter.model.UpdateProductCmd;
+import com.sanedge.common.adapter.order.OrderCommandPort;
+import com.sanedge.common.adapter.order.OrderQueryPort;
+import com.sanedge.common.adapter.product.ProductCommandPort;
+import com.sanedge.common.adapter.product.ProductQueryPort;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.domain.response.ApiResponse;
 import com.sanedge.common.exception.ResourceNotFoundException;
@@ -20,7 +25,6 @@ import com.sanedge.order_item.repository.OrderItemRepository;
 import com.sanedge.order_item.service.OrderItemCommandService;
 
 import io.opentelemetry.api.common.Attributes;
-import io.quarkus.grpc.GrpcClient;
 import io.quarkus.hibernate.reactive.panache.common.WithTransaction;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -38,17 +42,17 @@ public class OrderItemCommandServiceImpl implements OrderItemCommandService {
     private final RedisService redisService;
     private final TracingMetrics tracingMetrics;
 
-    @GrpcClient("order")
-    pb.order.MutinyOrderQueryServiceGrpc.MutinyOrderQueryServiceStub orderQueryService;
+    @Inject
+    OrderQueryPort orderQueryPort;
 
-    @GrpcClient("order")
-    pb.order.MutinyOrderCommandServiceGrpc.MutinyOrderCommandServiceStub orderCommandService;
+    @Inject
+    OrderCommandPort orderCommandPort;
 
-    @GrpcClient("product")
-    pb.product.MutinyProductServiceGrpc.MutinyProductServiceStub productQueryService;
+    @Inject
+    ProductQueryPort productQueryPort;
 
-    @GrpcClient("product")
-    pb.product.MutinyProductCommandServiceGrpc.MutinyProductCommandServiceStub productCommandService;
+    @Inject
+    ProductCommandPort productCommandPort;
 
     @Inject
     public OrderItemCommandServiceImpl(OrderItemRepository orderItemRepository,
@@ -78,21 +82,7 @@ public class OrderItemCommandServiceImpl implements OrderItemCommandService {
                 .chain(items -> {
                     long total = items.stream().mapToLong(item -> item.getPrice().longValue() * item.getQuantity())
                             .sum();
-                    return orderCommandService
-                            .updateOrderTotalPrice(pb.order.OrderCommand.UpdateOrderTotalPriceRequest.newBuilder()
-                                    .setOrderId(orderId.intValue())
-                                    .setTotalPrice((int) total)
-                                    .build())
-                            .map(res -> {
-                                if ("success".equals(res.getStatus())) {
-                                    logger.info("Order total price updated successfully for orderId={}", orderId);
-                                } else {
-                                    logger.error("Failed to update order total price for orderId={}: {}", orderId,
-                                            res.getMessage());
-                                }
-                                return null;
-                            })
-                            .replaceWithVoid();
+                    return orderCommandPort.updateOrderTotalPrice(orderId.intValue(), (int) total);
                 });
     }
 
@@ -122,27 +112,10 @@ public class OrderItemCommandServiceImpl implements OrderItemCommandService {
                         return Uni.createFrom().item(new ApiResponse<>("error", e.getMessage(), null));
                     }
 
-                    return orderQueryService.findById(pb.order.Order.FindByIdOrderRequest.newBuilder()
-                            .setId(request.getOrderId().intValue())
-                            .build())
-                            .chain(orderRes -> {
-                                if (orderRes == null || !"success".equals(orderRes.getStatus())) {
-                                    logger.error("Order not found with id={}", request.getOrderId());
-                                    throw new ResourceNotFoundException("Order not found");
-                                }
-                                return productQueryService
-                                        .findById(pb.product.Product.FindByIdProductRequest.newBuilder()
-                                                .setId(request.getProductId().intValue())
-                                                .build());
-                            })
-                            .chain(productRes -> {
-                                if (productRes == null || !"success".equals(productRes.getStatus())) {
-                                    logger.error("Product not found with id={}", request.getProductId());
-                                    throw new ResourceNotFoundException(
-                                            "Product not found with id=" + request.getProductId());
-                                }
-                                var product = productRes.getData();
-                                if (product.getCountInStock() < request.getQuantity()) {
+                    return orderQueryPort.findById(request.getOrderId().intValue())
+                            .chain(order -> productQueryPort.findById(request.getProductId().intValue()))
+                            .chain(product -> {
+                                if (product.countInStock() < request.getQuantity()) {
                                     logger.error("Insufficient stock for product id={}", request.getProductId());
                                     throw new IllegalArgumentException(
                                             "Insufficient stock for product id=" + request.getProductId());
@@ -156,23 +129,21 @@ public class OrderItemCommandServiceImpl implements OrderItemCommandService {
                                 orderItem.setCreatedAt(Timestamp.valueOf(LocalDateTime.now()));
                                 orderItem.setUpdatedAt(Timestamp.valueOf(LocalDateTime.now()));
 
-                                pb.product.ProductCommand.UpdateProductRequest updateReq = pb.product.ProductCommand.UpdateProductRequest
-                                        .newBuilder()
-                                        .setProductId(product.getId())
-                                        .setMerchantId(product.getMerchantId())
-                                        .setCategoryId(product.getCategoryId())
-                                        .setName(product.getName())
-                                        .setDescription(product.getDescription())
-                                        .setPrice(product.getPrice())
-                                        .setCountInStock(product.getCountInStock() - request.getQuantity())
-                                        .setBrand(product.getBrand())
-                                        .setWeight(product.getWeight())
-                                        .setImageProduct(product.getImageProduct())
-                                        .build();
+                                UpdateProductCmd updateCmd = new UpdateProductCmd(
+                                        product.id(),
+                                        product.merchantId(),
+                                        product.categoryId(),
+                                        product.name(),
+                                        product.description(),
+                                        product.price(),
+                                        product.countInStock() - request.getQuantity(),
+                                        product.brand(),
+                                        product.weight(),
+                                        product.imageProduct());
 
                                 return Uni.combine().all().unis(
                                         orderItemRepository.persist(orderItem),
-                                        productCommandService.update(updateReq)).asTuple().map(t -> t.getItem1());
+                                        productCommandPort.update(updateCmd)).asTuple().map(t -> t.getItem1());
                             })
                             .chain(savedItem -> updateOrderTotalPrice(request.getOrderId().longValue())
                                     .chain(() -> clearCache(request.getOrderId().longValue()))
@@ -213,20 +184,10 @@ public class OrderItemCommandServiceImpl implements OrderItemCommandService {
                                     throw new ResourceNotFoundException("Order item not found");
                                 }
 
-                                return productQueryService
-                                        .findById(pb.product.Product.FindByIdProductRequest.newBuilder()
-                                                .setId(request.getProductId().intValue())
-                                                .build())
-                                        .chain(productRes -> {
-                                            if (productRes == null || !"success".equals(productRes.getStatus())) {
-                                                logger.error("Product not found with id={}", request.getProductId());
-                                                throw new ResourceNotFoundException(
-                                                        "Product not found with id=" + request.getProductId());
-                                            }
-                                            var product = productRes.getData();
-
+                                return productQueryPort.findById(request.getProductId().intValue())
+                                        .chain(product -> {
                                             int diff = request.getQuantity() - existingItem.getQuantity();
-                                            if (diff > 0 && product.getCountInStock() < diff) {
+                                            if (diff > 0 && product.countInStock() < diff) {
                                                 logger.error("Insufficient stock for product id={}",
                                                         request.getProductId());
                                                 throw new IllegalArgumentException(
@@ -239,23 +200,21 @@ public class OrderItemCommandServiceImpl implements OrderItemCommandService {
                                             existingItem.setPrice(request.getPrice());
                                             existingItem.setUpdatedAt(Timestamp.valueOf(LocalDateTime.now()));
 
-                                            pb.product.ProductCommand.UpdateProductRequest updateReq = pb.product.ProductCommand.UpdateProductRequest
-                                                    .newBuilder()
-                                                    .setProductId(product.getId())
-                                                    .setMerchantId(product.getMerchantId())
-                                                    .setCategoryId(product.getCategoryId())
-                                                    .setName(product.getName())
-                                                    .setDescription(product.getDescription())
-                                                    .setPrice(product.getPrice())
-                                                    .setCountInStock(product.getCountInStock() - diff)
-                                                    .setBrand(product.getBrand())
-                                                    .setWeight(product.getWeight())
-                                                    .setImageProduct(product.getImageProduct())
-                                                    .build();
+                                            UpdateProductCmd updateCmd = new UpdateProductCmd(
+                                                    product.id(),
+                                                    product.merchantId(),
+                                                    product.categoryId(),
+                                                    product.name(),
+                                                    product.description(),
+                                                    product.price(),
+                                                    product.countInStock() - diff,
+                                                    product.brand(),
+                                                    product.weight(),
+                                                    product.imageProduct());
 
                                             return Uni.combine().all().unis(
                                                     orderItemRepository.persist(existingItem),
-                                                    productCommandService.update(updateReq)).asTuple()
+                                                    productCommandPort.update(updateCmd)).asTuple()
                                                     .map(t -> t.getItem1());
                                         });
                             })

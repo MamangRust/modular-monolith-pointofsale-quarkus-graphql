@@ -76,9 +76,24 @@
         <groupId>io.quarkus</groupId>
         <artifactId>quarkus-grpc-stubs</artifactId>
       </dependency>
+      <!-- SmallRye Fault Tolerance: MicroProfile FT annotations (@Timeout,
+           @CircuitBreaker, @Bulkhead) used by the gRPC client adapters plus
+           the programmatic Guard API used by DependencyGuardInterceptor.
+           Version is managed by the Quarkus platform BOM. -->
+      <dependency>
+        <groupId>io.quarkus</groupId>
+        <artifactId>quarkus-smallrye-fault-tolerance</artifactId>
+      </dependency>
       <dependency>
         <groupId>io.quarkus</groupId>
         <artifactId>quarkus-reactive-pg-client</artifactId>
+      </dependency>
+      <!-- JPA annotations only (no Hibernate runtime extension) so the shared
+           BaseModel @MappedSuperclass compiles without dragging a persistence
+           runtime into every consumer of this module. Version from Quarkus BOM. -->
+      <dependency>
+        <groupId>jakarta.persistence</groupId>
+        <artifactId>jakarta.persistence-api</artifactId>
       </dependency>
 
       <!-- Test Dependencies -->

@@ -7,6 +7,8 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.sanedge.common.adapter.merchant.MerchantQueryPort;
+import com.sanedge.common.adapter.user.UserQueryPort;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.observability.TracingMetrics;
 import com.sanedge.cashier.domain.requests.CreateCashierRequest;
@@ -22,7 +24,6 @@ import com.sanedge.cashier.repository.CashierQueryRepository;
 import com.sanedge.cashier.service.CashierCommandService;
 
 import io.opentelemetry.api.common.Attributes;
-import io.quarkus.grpc.GrpcClient;
 import io.quarkus.hibernate.reactive.panache.common.WithTransaction;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -38,11 +39,11 @@ public class CashierCommandServiceImpl implements CashierCommandService {
         RedisService redisService;
         TracingMetrics tracingMetrics;
 
-        @GrpcClient("merchant")
-        pb.merchant.MutinyMerchantQueryServiceGrpc.MutinyMerchantQueryServiceStub merchantQueryService;
+        @Inject
+        MerchantQueryPort merchantQueryPort;
 
-        @GrpcClient("user")
-        pb.user.MutinyUserQueryServiceGrpc.MutinyUserQueryServiceStub userQueryService;
+        @Inject
+        UserQueryPort userQueryPort;
 
         @Inject
         public CashierCommandServiceImpl(CashierCommandRepository cashierCommandRepository,
@@ -66,32 +67,10 @@ public class CashierCommandServiceImpl implements CashierCommandService {
                         logger.info("Creating cashier for merchantId={}, userId={}, name={}", req.getMerchantId(),
                                         req.getUserId(), req.getName());
 
-                        return merchantQueryService
-                                        .findByIdMerchant(pb.merchant.Merchant.FindByIdMerchantRequest.newBuilder()
-                                                        .setMerchantId(req.getMerchantId())
-                                                        .build())
-                                        .chain(matchedResponse -> {
-                                                if ("success".equals(matchedResponse.getStatus())
-                                                                && matchedResponse.hasData()) {
-                                                        return Uni.createFrom().item(matchedResponse.getData());
-                                                } else {
-                                                        return Uni.createFrom().failure(new ResourceNotFoundException(
-                                                                        "Merchant not found"));
-                                                }
-                                        })
-                                        .chain(merchant -> userQueryService
-                                                        .findById(pb.user.User.FindByIdUserRequest.newBuilder()
-                                                                        .setId(req.getUserId().intValue())
-                                                                        .build()))
-                                        .chain(matchedUserResponse -> {
-                                                if ("success".equals(matchedUserResponse.getStatus())
-                                                                && matchedUserResponse.hasData()) {
-                                                        return Uni.createFrom().item(matchedUserResponse.getData());
-                                                } else {
-                                                        return Uni.createFrom().failure(new ResourceNotFoundException(
-                                                                        "User not found"));
-                                                }
-                                        })
+                        return merchantQueryPort
+                                        .findByMerchantId(req.getMerchantId())
+                                        .chain(merchant -> userQueryPort
+                                                        .findById(req.getUserId().intValue()))
                                         .chain(user -> cashierQueryRepository.findByNameAndMerchantId(req.getName(),
                                                         req.getMerchantId().longValue()))
                                         .chain(existingCashier -> {

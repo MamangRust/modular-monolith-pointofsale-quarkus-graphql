@@ -2,6 +2,7 @@ package com.sanedge.merchant.entity;
 
 import java.util.UUID;
 import com.sanedge.common.enums.Status;
+import com.sanedge.common.entity.BaseModel;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

@@ -1,8 +1,11 @@
 package com.sanedge.product.entity;
 
+import com.sanedge.common.entity.BaseModel;
 import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -17,6 +20,10 @@ import lombok.NoArgsConstructor;
 @Table(name = "products")
 @AttributeOverride(name = "id", column = @Column(name = "product_id"))
 public class Product extends BaseModel {
+
+    @Id
+    @GeneratedValue
+    public Long id;
 
     @Column(name = "merchant_id", nullable = false)
     private Long merchantId;

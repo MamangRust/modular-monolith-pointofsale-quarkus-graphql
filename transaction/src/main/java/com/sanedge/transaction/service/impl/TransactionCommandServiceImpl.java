@@ -6,6 +6,9 @@ import java.time.LocalDateTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.sanedge.common.adapter.merchant.MerchantQueryPort;
+import com.sanedge.common.adapter.order.OrderQueryPort;
+import com.sanedge.common.adapter.order_item.OrderItemQueryPort;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.domain.response.ApiResponse;
 import com.sanedge.common.enums.PaymentStatus;
@@ -23,7 +26,6 @@ import com.sanedge.transaction.repository.TransactionQueryRepository;
 import com.sanedge.transaction.service.TransactionCommandService;
 
 import io.opentelemetry.api.common.Attributes;
-import io.quarkus.grpc.GrpcClient;
 import io.quarkus.hibernate.reactive.panache.common.WithTransaction;
 import io.smallrye.mutiny.Uni;
 import io.vertx.core.json.JsonObject;
@@ -45,16 +47,13 @@ public class TransactionCommandServiceImpl implements TransactionCommandService 
         String notificationEmail;
 
         @Inject
-        @GrpcClient("merchant")
-        pb.merchant.MutinyMerchantQueryServiceGrpc.MutinyMerchantQueryServiceStub merchantQueryService;
+        MerchantQueryPort merchantQueryPort;
 
         @Inject
-        @GrpcClient("order")
-        pb.order.MutinyOrderQueryServiceGrpc.MutinyOrderQueryServiceStub orderQueryService;
+        OrderQueryPort orderQueryPort;
 
         @Inject
-        @GrpcClient("order_item")
-        pb.order_item.MutinyOrderItemServiceGrpc.MutinyOrderItemServiceStub orderItemQueryService;
+        OrderItemQueryPort orderItemQueryPort;
 
         @Inject
         public TransactionCommandServiceImpl(TransactionQueryRepository transactionQueryRepository,
@@ -120,55 +119,18 @@ public class TransactionCommandServiceImpl implements TransactionCommandService 
         return runTraced("createTransaction", "create_transaction", attrs,
                         () -> {
 
-                                        return merchantQueryService
-                                                        .findByIdMerchant(pb.merchant.Merchant.FindByIdMerchantRequest
-                                                                        .newBuilder()
-                                                                        .setMerchantId(req.getMerchantID())
-                                                                        .build())
-                                                        .onItem().transformToUni(merchantResp -> {
-                                                                if (merchantResp == null || !merchantResp.hasData()
-                                                                                || !"success".equalsIgnoreCase(
-                                                                                                merchantResp.getStatus())) {
-                                                                        logger.error("Merchant not found | merchantId={}",
-                                                                                        req.getMerchantID());
-                                                                        return Uni.createFrom().item(new ApiResponse<>(
-                                                                                        "error", "Merchant not found",
-                                                                                        (TransactionResponse) null));
-                                                                }
-
-                                                                return orderQueryService.findById(
-                                                                                pb.order.Order.FindByIdOrderRequest
-                                                                                                .newBuilder()
-                                                                                                .setId(req.getOrderID())
-                                                                                                .build())
-                                                                                .onItem().transformToUni(orderResp -> {
-                                                                                        if (orderResp == null
-                                                                                                        || !orderResp.hasData()
-                                                                                                        || !"success".equalsIgnoreCase(
-                                                                                                                        orderResp.getStatus())) {
-                                                                                                logger.error("Order not found | orderId={}",
-                                                                                                                req.getOrderID());
-                                                                                                return Uni.createFrom()
-                                                                                                                .item(new ApiResponse<>(
-                                                                                                                                "error",
-                                                                                                                                "Order not found",
-                                                                                                                                (TransactionResponse) null));
-                                                                                        }
-
-                                                                                        return orderItemQueryService
+                                        return merchantQueryPort
+                                                        .findByMerchantId(req.getMerchantID())
+                                                        .onItem().transformToUni(merchant -> {
+                                                                return orderQueryPort.findById(req.getOrderID())
+                                                                                .onItem().transformToUni(order -> {
+                                                                                        return orderItemQueryPort
                                                                                                         .findOrderItemByOrder(
-                                                                                                                        pb.order_item.OrderItem.FindByIdOrderItemRequest
-                                                                                                                                        .newBuilder()
-                                                                                                                                        .setOrderId(req
-                                                                                                                                                        .getOrderID())
-                                                                                                                                        .build())
+                                                                                                                        req.getOrderID())
                                                                                                         .onItem()
-                                                                                                        .transformToUni(orderItemsResp -> {
-                                                                                                                if (orderItemsResp == null
-                                                                                                                                || orderItemsResp
-                                                                                                                                                .getDataCount() == 0
-                                                                                                                                || !"success".equalsIgnoreCase(
-                                                                                                                                                orderItemsResp.getStatus())) {
+                                                                                                        .transformToUni(items -> {
+                                                                                                                if (items == null
+                                                                                                                                || items.isEmpty()) {
                                                                                                                         logger.error("No order items found | orderId={}",
                                                                                                                                         req.getOrderID());
                                                                                                                         return Uni.createFrom()
@@ -179,18 +141,16 @@ public class TransactionCommandServiceImpl implements TransactionCommandService 
                                                                                                                 }
 
                                                                                                                 int totalAmount = 0;
-                                                                                                                for (var item : orderItemsResp
-                                                                                                                                .getDataList()) {
-                                                                                                                        if (item.getQuantity() <= 0) {
+                                                                                                                for (var item : items) {
+                                                                                                                        if (item.quantity() <= 0) {
                                                                                                                                 return Uni.createFrom()
                                                                                                                                                 .item(new ApiResponse<>(
                                                                                                                                                                 "error",
                                                                                                                                                                 "Invalid order item quantity",
                                                                                                                                                                 (TransactionResponse) null));
                                                                                                                         }
-                                                                                                                        totalAmount += item
-                                                                                                                                        .getPrice()
-                                                                                                                                        * item.getQuantity();
+                                                                                                                        totalAmount += item.price()
+                                                                                                                                        * item.quantity();
                                                                                                                 }
                                                                                                                 int ppn = totalAmount
                                                                                                                                 * 11
@@ -274,7 +234,10 @@ public class TransactionCommandServiceImpl implements TransactionCommandService 
                                                                                                                                                 }));
                                                                                                         });
                                                                                 });
-                                                        });
+                                                        })
+                                                        .onFailure(ResourceNotFoundException.class)
+                                                        .recoverWithItem(e -> new ApiResponse<>("error", e.getMessage(),
+                                                                        (TransactionResponse) null));
                                 });
         }
 
@@ -320,61 +283,21 @@ public class TransactionCommandServiceImpl implements TransactionCommandService 
                                                                                         (TransactionResponse) null));
                                                                 }
 
-                                                                return merchantQueryService.findByIdMerchant(
-                                                                                pb.merchant.Merchant.FindByIdMerchantRequest
-                                                                                                .newBuilder()
-                                                                                                .setMerchantId(req
-                                                                                                                .getMerchantID())
-                                                                                                .build())
+                                                                return merchantQueryPort
+                                                                                .findByMerchantId(req.getMerchantID())
                                                                                 .onItem()
-                                                                                .transformToUni(merchantResp -> {
-                                                                                        if (merchantResp == null
-                                                                                                        || !merchantResp.hasData()
-                                                                                                        || !"success".equalsIgnoreCase(
-                                                                                                                        merchantResp.getStatus())) {
-                                                                                                logger.error("Merchant not found | merchantId={}",
-                                                                                                                req.getMerchantID());
-                                                                                                return Uni.createFrom()
-                                                                                                                .item(new ApiResponse<>(
-                                                                                                                                "error",
-                                                                                                                                "Merchant not found",
-                                                                                                                                (TransactionResponse) null));
-                                                                                        }
-
-                                                                                        return orderQueryService
-                                                                                                        .findById(pb.order.Order.FindByIdOrderRequest
-                                                                                                                        .newBuilder()
-                                                                                                                        .setId(req.getOrderID())
-                                                                                                                        .build())
+                                                                                .transformToUni(merchant -> {
+                                                                                        return orderQueryPort
+                                                                                                        .findById(req.getOrderID())
                                                                                                         .onItem()
-                                                                                                        .transformToUni(orderResp -> {
-                                                                                                                if (orderResp == null
-                                                                                                                                || !orderResp.hasData()
-                                                                                                                                || !"success".equalsIgnoreCase(
-                                                                                                                                                orderResp.getStatus())) {
-                                                                                                                        logger.error("Order not found | orderId={}",
-                                                                                                                                        req.getOrderID());
-                                                                                                                        return Uni.createFrom()
-                                                                                                                                        .item(new ApiResponse<>(
-                                                                                                                                                        "error",
-                                                                                                                                                        "Order not found",
-                                                                                                                                                        (TransactionResponse) null));
-                                                                                                                }
-
-                                                                                                                return orderItemQueryService
+                                                                                                        .transformToUni(order -> {
+                                                                                                                return orderItemQueryPort
                                                                                                                                 .findOrderItemByOrder(
-                                                                                                                                                pb.order_item.OrderItem.FindByIdOrderItemRequest
-                                                                                                                                                                .newBuilder()
-                                                                                                                                                                .setOrderId(req
-                                                                                                                                                                                .getOrderID())
-                                                                                                                                                                .build())
+                                                                                                                                                req.getOrderID())
                                                                                                                                 .onItem()
-                                                                                                                                .transformToUni(orderItemsResp -> {
-                                                                                                                                        if (orderItemsResp == null
-                                                                                                                                                        || orderItemsResp
-                                                                                                                                                                        .getDataCount() == 0
-                                                                                                                                                        || !"success".equalsIgnoreCase(
-                                                                                                                                                                        orderItemsResp.getStatus())) {
+                                                                                                                                .transformToUni(items -> {
+                                                                                                                                        if (items == null
+                                                                                                                                                        || items.isEmpty()) {
                                                                                                                                                 logger.error("No order items found | orderId={}",
                                                                                                                                                                 req.getOrderID());
                                                                                                                                                 return Uni.createFrom()
@@ -385,18 +308,16 @@ public class TransactionCommandServiceImpl implements TransactionCommandService 
                                                                                                                                         }
 
                                                                                                                                         int totalAmount = 0;
-                                                                                                                                        for (var item : orderItemsResp
-                                                                                                                                                        .getDataList()) {
-                                                                                                                                                if (item.getQuantity() <= 0) {
+                                                                                                                                        for (var item : items) {
+                                                                                                                                                if (item.quantity() <= 0) {
                                                                                                                                                         return Uni.createFrom()
                                                                                                                                                                         .item(new ApiResponse<>(
                                                                                                                                                                                         "error",
                                                                                                                                                                                         "Invalid order item quantity",
                                                                                                                                                                                         (TransactionResponse) null));
                                                                                                                                                 }
-                                                                                                                                                totalAmount += item
-                                                                                                                                                                .getPrice()
-                                                                                                                                                                * item.getQuantity();
+                                                                                                                                                totalAmount += item.price()
+                                                                                                                                                                * item.quantity();
                                                                                                                                         }
                                                                                                                                         int ppn = totalAmount
                                                                                                                                                         * 11
@@ -455,7 +376,10 @@ public class TransactionCommandServiceImpl implements TransactionCommandService 
                                                                                                                                                                         }));
                                                                                                                                 });
                                                                                                         });
-                                                                                });
+                                                                                })
+                                                                                .onFailure(ResourceNotFoundException.class)
+                                                                                .recoverWithItem(e -> new ApiResponse<>("error", e.getMessage(),
+                                                                                                (TransactionResponse) null));
                                                         });
                                 });
         }

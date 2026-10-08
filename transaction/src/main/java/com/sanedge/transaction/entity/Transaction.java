@@ -1,12 +1,15 @@
 package com.sanedge.transaction.entity;
 
 import com.sanedge.common.enums.PaymentStatus;
+import com.sanedge.common.entity.BaseModel;
 
 import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -21,6 +24,10 @@ import lombok.NoArgsConstructor;
 @Table(name = "transactions")
 @AttributeOverride(name = "id", column = @Column(name = "transaction_id"))
 public class Transaction extends BaseModel {
+
+    @Id
+    @GeneratedValue
+    public Long id;
 
     @Column(name = "order_id", nullable = false)
     private Long orderId;

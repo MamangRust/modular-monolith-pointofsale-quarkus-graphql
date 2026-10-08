@@ -22,6 +22,8 @@ import com.sanedge.cashier.domain.response.CashierResponseDeleteAt;
 import com.sanedge.cashier.entity.Cashier;
 import com.sanedge.cashier.repository.CashierCommandRepository;
 import com.sanedge.cashier.repository.CashierQueryRepository;
+import com.sanedge.common.adapter.merchant.MerchantQueryPort;
+import com.sanedge.common.adapter.user.UserQueryPort;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.domain.response.ApiResponse;
 import com.sanedge.common.observability.TracingMetrics;
@@ -45,10 +47,10 @@ class CashierCommandServiceImplTest {
     private TracingMetrics tracingMetrics;
 
     @Mock
-    private pb.merchant.MutinyMerchantQueryServiceGrpc.MutinyMerchantQueryServiceStub merchantQueryService;
+    private MerchantQueryPort merchantQueryPort;
 
     @Mock
-    private pb.user.MutinyUserQueryServiceGrpc.MutinyUserQueryServiceStub userQueryService;
+    private UserQueryPort userQueryPort;
 
     private CashierCommandServiceImpl cashierCommandService;
 
@@ -60,9 +62,9 @@ class CashierCommandServiceImplTest {
                 redisService,
                 tracingMetrics);
 
-        // Inject @GrpcClient fields via reflection
-        injectField(cashierCommandService, "merchantQueryService", merchantQueryService);
-        injectField(cashierCommandService, "userQueryService", userQueryService);
+        // Inject gRPC port fields via reflection
+        injectField(cashierCommandService, "merchantQueryPort", merchantQueryPort);
+        injectField(cashierCommandService, "userQueryPort", userQueryPort);
 
         lenient().doAnswer(invocation -> {
             Supplier<Uni<?>> supplier = invocation.getArgument(3);

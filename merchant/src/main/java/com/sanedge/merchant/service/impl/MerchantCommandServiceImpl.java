@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.sanedge.common.adapter.user.UserQueryPort;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.domain.response.ApiResponse;
 import com.sanedge.common.enums.Status;
@@ -22,7 +23,6 @@ import com.sanedge.merchant.repository.MerchantQueryRepository;
 import com.sanedge.merchant.service.MerchantCommandService;
 
 import io.opentelemetry.api.common.Attributes;
-import io.quarkus.grpc.GrpcClient;
 import io.quarkus.hibernate.reactive.panache.common.WithTransaction;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -32,8 +32,8 @@ import jakarta.inject.Inject;
 public class MerchantCommandServiceImpl implements MerchantCommandService {
         private static final Logger logger = LoggerFactory.getLogger(MerchantCommandServiceImpl.class);
 
-        @GrpcClient("user")
-        pb.user.MutinyUserQueryServiceGrpc.MutinyUserQueryServiceStub userQueryService;
+        @Inject
+        UserQueryPort userQueryPort;
 
         private final MerchantQueryRepository merchantQueryRepository;
         private final MerchantCommandRepository merchantCommandRepository;
@@ -62,17 +62,9 @@ public class MerchantCommandServiceImpl implements MerchantCommandService {
                                 .build();
 
                 return runTraced("createMerchant", "create_merchant", attrs,
-                                () -> userQueryService
-                                                .findById(pb.user.User.FindByIdUserRequest.newBuilder()
-                                                                .setId(req.getUserId().intValue()).build())
-                                                .chain(response -> {
-                                                        if (response == null || !response.hasData()) {
-                                                                logger.error("User not found with id {}",
-                                                                                req.getUserId());
-                                                                throw new ResourceNotFoundException("User not found");
-                                                        }
-                                                        return merchantQueryRepository.existsByName(req.getName());
-                                                })
+                                () -> userQueryPort
+                                                .findById(req.getUserId().intValue())
+                                                .chain(user -> merchantQueryRepository.existsByName(req.getName()))
                                                 .chain(nameExists -> {
                                                         if (nameExists) {
                                                                 logger.error("Merchant name already taken | Name: {}",
@@ -131,20 +123,9 @@ public class MerchantCommandServiceImpl implements MerchantCommandService {
 
                                                         Uni<Void> userCheckUni = Uni.createFrom().nullItem();
                                                         if (req.getUserId() != null) {
-                                                                userCheckUni = userQueryService.findById(
-                                                                                pb.user.User.FindByIdUserRequest
-                                                                                                .newBuilder()
-                                                                                                .setId(req.getUserId()
-                                                                                                                .intValue())
-                                                                                                .build())
-                                                                                .chain(response -> {
-                                                                                        if (response == null
-                                                                                                        || !response.hasData()) {
-                                                                                                logger.error("User not found with id {}",
-                                                                                                                req.getUserId());
-                                                                                                throw new ResourceNotFoundException(
-                                                                                                                "User not found");
-                                                                                        }
+                                                                userCheckUni = userQueryPort
+                                                                                .findById(req.getUserId().intValue())
+                                                                                .chain(user -> {
                                                                                         merchant.setUserId(req
                                                                                                         .getUserId()
                                                                                                         .intValue());

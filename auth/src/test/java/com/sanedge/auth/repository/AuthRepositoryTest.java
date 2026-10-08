@@ -33,7 +33,7 @@ class AuthRepositoryTest {
         rt.setToken(token);
         rt.setUserId(userId);
         rt.setExpiration(new Timestamp(System.currentTimeMillis() + 3600000));
-        return RefreshToken.persist(rt).replaceWith(rt);
+        return refreshTokenRepo.persist(rt);
     }
 
     private Uni<ResetToken> createResetToken(String token, Long userId) {
@@ -41,15 +41,15 @@ class AuthRepositoryTest {
         rt.setToken(token);
         rt.setUserId(userId);
         rt.setExpiration(new Timestamp(System.currentTimeMillis() + 900000));
-        return ResetToken.persist(rt).replaceWith(rt);
+        return resetTokenRepo.persist(rt);
     }
 
     private Uni<Void> cleanUpRefreshTokens() {
-        return RefreshToken.deleteAll().replaceWithVoid();
+        return refreshTokenRepo.deleteAll().replaceWithVoid();
     }
 
     private Uni<Void> cleanUpResetTokens() {
-        return ResetToken.deleteAll().replaceWithVoid();
+        return resetTokenRepo.deleteAll().replaceWithVoid();
     }
 
     @Test
@@ -61,7 +61,7 @@ class AuthRepositoryTest {
                     token.setToken("test-refresh-token");
                     token.setUserId(1L);
                     token.setExpiration(new Timestamp(System.currentTimeMillis() + 3600000));
-                    return RefreshToken.persist(token).replaceWith(token);
+                    return refreshTokenRepo.persist(token);
                 })
                 .invoke(saved -> assertThat(saved.id).isNotNull())
                 .replaceWithVoid();
@@ -127,7 +127,7 @@ class AuthRepositoryTest {
                     rt.setToken("reset-token-001");
                     rt.setUserId(5L);
                     rt.setExpiration(new Timestamp(System.currentTimeMillis() + 900000));
-                    return ResetToken.persist(rt).replaceWith(rt);
+                    return resetTokenRepo.persist(rt);
                 })
                 .invoke(saved -> assertThat(saved.id).isNotNull())
                 .replaceWithVoid();

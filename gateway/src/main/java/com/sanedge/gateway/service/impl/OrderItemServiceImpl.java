@@ -1,5 +1,6 @@
 package com.sanedge.gateway.service.impl;
 
+import com.sanedge.common.adapter.order_item.OrderItemQueryPort;
 import com.sanedge.gateway.dto.OrderItemDto;
 import com.sanedge.gateway.service.OrderItemService;
 import com.sanedge.gateway.telemetry.TelemetryHelper;
@@ -19,6 +20,9 @@ public class OrderItemServiceImpl implements OrderItemService {
 
     @GrpcClient("order_item")
     pb.order_item.MutinyOrderItemServiceGrpc.MutinyOrderItemServiceStub orderItemQueryService;
+
+    @Inject
+    OrderItemQueryPort orderItemQueryPort;
 
     @GrpcClient("order_item")
     pb.order_item.MutinyOrderItemCommandServiceGrpc.MutinyOrderItemCommandServiceStub orderItemCommandService;
@@ -67,10 +71,7 @@ public class OrderItemServiceImpl implements OrderItemService {
     @Override
     public Uni<OrderItemDto.ApiResponsesOrderItem> getOrderItemsByOrder(int orderId) {
         return telemetryHelper.traceAndMetric("orderItem.getOrderItemsByOrder",
-                orderItemQueryService.findOrderItemByOrder(
-                        pb.order_item.OrderItem.FindByIdOrderItemRequest.newBuilder()
-                                .setOrderItemId(orderId)
-                                .build())
+                orderItemQueryPort.findOrderItemByOrder(orderId)
                         .map(OrderItemDto.ApiResponsesOrderItem::from)
         ).onFailure().invoke(throwable -> LOG.error("Failed to get order items for order " + orderId + ": "
                 + throwable.getMessage(), throwable));

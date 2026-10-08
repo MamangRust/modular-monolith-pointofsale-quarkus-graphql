@@ -41,6 +41,19 @@ public class OrderItemDto {
                     proto.getCreatedAt(),
                     proto.getUpdatedAt());
         }
+
+        public static OrderItemResponse from(com.sanedge.common.adapter.model.OrderItem item) {
+            return new OrderItemResponse(
+                    item.orderItemId(),
+                    item.orderId(),
+                    item.productId(),
+                    item.quantity(),
+                    item.price(),
+                    item.createdAt() == null ? null
+                            : java.time.format.DateTimeFormatter.ISO_INSTANT.format(item.createdAt()),
+                    item.updatedAt() == null ? null
+                            : java.time.format.DateTimeFormatter.ISO_INSTANT.format(item.updatedAt()));
+        }
     }
 
     @org.eclipse.microprofile.graphql.Name("OrderItemResponseDeleteAt")
@@ -102,6 +115,13 @@ public class OrderItemDto {
                     proto.getStatus(),
                     proto.getMessage(),
                     proto.getDataList().stream().map(OrderItemResponse::from).collect(Collectors.toList()));
+        }
+
+        public static ApiResponsesOrderItem from(List<com.sanedge.common.adapter.model.OrderItem> items) {
+            return new ApiResponsesOrderItem(
+                    "success",
+                    "OK",
+                    items.stream().map(OrderItemResponse::from).collect(Collectors.toList()));
         }
     }
 

@@ -15,6 +15,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.sanedge.common.adapter.model.Role;
+import com.sanedge.common.adapter.role.RoleQueryPort;
 import com.sanedge.common.config.RedisService;
 import com.sanedge.common.domain.response.ApiResponse;
 import com.sanedge.common.exception.InvalidRequestException;
@@ -48,7 +50,7 @@ class UserCommandServiceImplTest {
     private TracingMetrics tracingMetrics;
 
     @Mock
-    private pb.role.RoleService roleQueryService;
+    private RoleQueryPort roleQueryPort;
 
     private UserCommandServiceImpl userCommandService;
 
@@ -60,12 +62,12 @@ class UserCommandServiceImplTest {
                 redisService,
                 tracingMetrics);
 
-        // Inject @GrpcClient fields via reflection
+        // Inject gRPC port fields via reflection
         try {
             java.lang.reflect.Field roleQueryField = UserCommandServiceImpl.class
-                    .getDeclaredField("roleQueryService");
+                    .getDeclaredField("roleQueryPort");
             roleQueryField.setAccessible(true);
-            roleQueryField.set(userCommandService, roleQueryService);
+            roleQueryField.set(userCommandService, roleQueryPort);
         } catch (Exception e) {
             throw new RuntimeException("Failed to inject role gRPC mocks", e);
         }
@@ -150,19 +152,8 @@ class UserCommandServiceImplTest {
         request.setFirstname("John");
         request.setLastname("Doe");
 
-        pb.role.RoleQuery.FindByNameRoleRequest requestProto = pb.role.RoleQuery.FindByNameRoleRequest.newBuilder()
-                .setName("ROLE_ADMIN")
-                .build();
-        pb.role.Role.ApiResponseRole responseProto = pb.role.Role.ApiResponseRole.newBuilder()
-                .setStatus("success")
-                .setMessage("Role found")
-                .setData(pb.role.Role.RoleResponse.newBuilder()
-                        .setId(1)
-                        .setName("ROLE_ADMIN")
-                        .build())
-                .build();
-
-        when(roleQueryService.findByNameRole(requestProto)).thenReturn(Uni.createFrom().item(responseProto));
+        when(roleQueryPort.findByName("ROLE_ADMIN"))
+                .thenReturn(Uni.createFrom().item(new Role(1, "ROLE_ADMIN", null, null)));
 
         when(userRepository.persist(any(User.class))).thenAnswer(invocation -> {
             User userToPersist = invocation.getArgument(0);

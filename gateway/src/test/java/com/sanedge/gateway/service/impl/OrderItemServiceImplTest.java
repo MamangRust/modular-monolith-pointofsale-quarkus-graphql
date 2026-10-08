@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 import java.lang.reflect.Field;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.sanedge.common.adapter.model.OrderItem;
+import com.sanedge.common.adapter.order_item.OrderItemQueryPort;
 import com.sanedge.gateway.dto.OrderItemDto;
 import com.sanedge.gateway.telemetry.TelemetryHelper;
 
@@ -28,6 +31,9 @@ class OrderItemServiceImplTest {
     pb.order_item.MutinyOrderItemServiceGrpc.MutinyOrderItemServiceStub orderItemQueryService;
 
     @Mock
+    OrderItemQueryPort orderItemQueryPort;
+
+    @Mock
     pb.order_item.MutinyOrderItemCommandServiceGrpc.MutinyOrderItemCommandServiceStub orderItemCommandService;
 
     OrderItemServiceImpl orderItemService;
@@ -38,6 +44,7 @@ class OrderItemServiceImplTest {
 
         setField(orderItemService, "telemetryHelper", telemetryHelper);
         setField(orderItemService, "orderItemQueryService", orderItemQueryService);
+        setField(orderItemService, "orderItemQueryPort", orderItemQueryPort);
         setField(orderItemService, "orderItemCommandService", orderItemCommandService);
 
         lenient().when(telemetryHelper.traceAndMetric(anyString(), any(Uni.class)))
@@ -143,30 +150,17 @@ class OrderItemServiceImplTest {
 
     @Test
     void getOrderItemsByOrder_returnsSuccess() {
-        pb.order_item.OrderItem.OrderItemResponse orderItemProto =
-                pb.order_item.OrderItem.OrderItemResponse.newBuilder()
-                        .setId(4)
-                        .setOrderId(102)
-                        .setProductId(202)
-                        .setQuantity(1)
-                        .setPrice(1575)
-                        .build();
+        OrderItem item = new OrderItem(4, 102, 202, 1, 1575, null, null);
 
-        pb.order_item.OrderItem.ApiResponsesOrderItem responseProto =
-                pb.order_item.OrderItem.ApiResponsesOrderItem.newBuilder()
-                        .addData(orderItemProto)
-                        .setStatus("success")
-                        .setMessage("Order items for order")
-                        .build();
-
-        when(orderItemQueryService.findOrderItemByOrder(any(pb.order_item.OrderItem.FindByIdOrderItemRequest.class)))
-                .thenReturn(Uni.createFrom().item(responseProto));
+        when(orderItemQueryPort.findOrderItemByOrder(102))
+                .thenReturn(Uni.createFrom().item(List.of(item)));
 
         OrderItemDto.ApiResponsesOrderItem result =
                 orderItemService.getOrderItemsByOrder(102).await().indefinitely();
 
         assertThat(result.status()).isEqualTo("success");
         assertThat(result.data()).hasSize(1);
+        assertThat(result.data().get(0).id()).isEqualTo(4);
         assertThat(result.data().get(0).orderId()).isEqualTo(102);
     }
 
